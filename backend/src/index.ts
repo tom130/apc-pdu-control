@@ -1,3 +1,5 @@
+// Must stay the first import: sets up error reporting before the app loads.
+import { flushSentry, isRouteServerError, reportError } from './utils/sentry';
 import { Elysia } from 'elysia';
 import { cors } from '@elysiajs/cors';
 import { swagger } from '@elysiajs/swagger';
@@ -10,6 +12,7 @@ import { systemRoutes } from './routes/system.routes';
 import { apiKeysRoutes } from './routes/api-keys.routes';
 import { scheduleRoutes } from './routes/schedule.routes';
 import { m2mRoutes } from './routes/m2m.routes';
+import { sentryTunnelRoutes } from './routes/sentry-tunnel.routes';
 import { websocketHandler } from './services/websocket.service';
 import { SchedulerService } from './services/scheduler.service';
 import { SNMPService } from './services/snmp.service';
@@ -27,6 +30,11 @@ const schedulerService = new SchedulerService(db, snmpService, stateManager);
 
 // Create Elysia app
 const app = new Elysia()
+  // Report errors that routes throw. Registered first so it covers every route,
+  // and after the response, so it doesn't change what the client gets.
+  .onAfterResponse((context) => {
+    if (isRouteServerError(context)) reportError(context.error, { route: context.route });
+  })
   .use(cors({
     origin: true,
     credentials: true,
@@ -73,6 +81,7 @@ const app = new Elysia()
       return metrics;
     } catch (error: any) {
       logger.error({ error: error.message }, 'Failed to generate Prometheus metrics');
+      reportError(error, { task: 'metrics-endpoint' });
       set.status = 500;
       return 'Failed to generate metrics';
     }
@@ -86,6 +95,7 @@ const app = new Elysia()
       .use(systemRoutes)
       .use(apiKeysRoutes)
       .use(scheduleRoutes)
+      .use(sentryTunnelRoutes())
   )
   // M2M API routes (with authentication)
   .use(m2mRoutes)
@@ -127,6 +137,7 @@ try {
   logger.info({ count: backfilledSnapshots }, 'Restore snapshot backfill completed');
 } catch (error: any) {
   logger.error({ error: error.message }, 'Restore snapshot backfill failed');
+  reportError(error, { task: 'backfill' });
 }
 
 schedulerService.start();
@@ -139,6 +150,7 @@ process.on('SIGTERM', async () => {
   logger.info('SIGTERM received, shutting down gracefully...');
   schedulerService.stop();
   await app.stop();
+  await flushSentry();
   process.exit(0);
 });
 
@@ -146,5 +158,6 @@ process.on('SIGINT', async () => {
   logger.info('SIGINT received, shutting down gracefully...');
   schedulerService.stop();
   await app.stop();
+  await flushSentry();
   process.exit(0);
 });

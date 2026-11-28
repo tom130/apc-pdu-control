@@ -8,6 +8,7 @@ import { deriveSnapshot } from '../utils/snapshot';
 import { shouldRestore } from './restore-predicate';
 import { withPduLock } from './pdu-lock';
 import { logger } from '../utils/logger';
+import { reportError } from '../utils/sentry';
 import { WebSocketService } from './websocket.service';
 
 interface UpdateOutletStatesOptions {
@@ -166,6 +167,7 @@ export class StateManager {
           failed++;
           const errorMessage = error instanceof Error ? error.message : 'Unknown error';
           logger.error({ error: errorMessage, outlet: outlet.outletNumber }, 'Failed to restore outlet after power loss');
+          reportError(error, { task: 'power-loss-restore', pduId: pdu.id, outletId: outlet.id });
 
           await this.logStateChange(
             outlet.id,
@@ -189,6 +191,7 @@ export class StateManager {
       logger.info({ pdu: pdu.name, recovered, failed }, 'Power-loss restore complete');
     } catch (error) {
       logger.error({ error, pdu: pdu.name }, 'Power-loss restore failed');
+      reportError(error, { task: 'power-loss-restore', pduId: pdu.id });
     }
 
     return { recovered, failed };

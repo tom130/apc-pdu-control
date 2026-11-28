@@ -80,6 +80,12 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # GlitchTip: the release is the commit; VITE_SENTRY_DSN is the
+          # frontend project's public DSN (a repository variable, not a secret).
+          # Each image uses only its own args.
           build-args: |
             BUILDKIT_INLINE_CACHE=1
+            SENTRY_RELEASE=${{ github.sha }}
+            VITE_SENTRY_RELEASE=${{ github.sha }}
+            VITE_SENTRY_DSN=${{ vars.VITE_SENTRY_DSN }}
             
