@@ -34,6 +34,10 @@ RUN addgroup -g 1001 -S nodejs && \
 
 USER nodejs
 
+# Release tag for GlitchTip error reports (read by @sentry/bun); CI passes the commit.
+ARG SENTRY_RELEASE
+ENV SENTRY_RELEASE=$SENTRY_RELEASE
+
 EXPOSE 3001
 
 CMD ["bun", "run", "dist/index.js"]

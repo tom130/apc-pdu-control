@@ -13,6 +13,7 @@ import { claimScheduledOperation } from './schedule-claim';
 import { deriveSnapshot } from '../utils/snapshot';
 import { INTERVALS } from '../utils/constants';
 import { logger } from '../utils/logger';
+import { reportError } from '../utils/sentry';
 
 export class SchedulerService {
   private intervals: NodeJS.Timeout[] = [];
@@ -52,6 +53,7 @@ export class SchedulerService {
     const pollInterval = setInterval(() => {
       this.pollAllPDUs().catch(error => {
         logger.error({ error }, 'Failed to poll PDUs');
+        reportError(error, { task: 'poll' });
       });
     }, INTERVALS.POLL);
     this.intervals.push(pollInterval);
@@ -60,6 +62,7 @@ export class SchedulerService {
     const metricsInterval = setInterval(() => {
       this.collectMetrics().catch(error => {
         logger.error({ error }, 'Failed to collect metrics');
+        reportError(error, { task: 'collect-metrics' });
       });
     }, INTERVALS.METRICS);
     this.intervals.push(metricsInterval);
@@ -68,6 +71,7 @@ export class SchedulerService {
     const scheduleCheckInterval = setInterval(() => {
       this.checkScheduledOperations().catch(error => {
         logger.error({ error }, 'Failed to check scheduled operations');
+        reportError(error, { task: 'schedule-check' });
       });
     }, INTERVALS.SCHEDULE_CHECK);
     this.intervals.push(scheduleCheckInterval);
@@ -75,6 +79,7 @@ export class SchedulerService {
     // Run initial poll
     this.pollAllPDUs().catch(error => {
       logger.error({ error }, 'Initial poll failed');
+      reportError(error, { task: 'poll' });
     });
   }
 
@@ -96,9 +101,17 @@ export class SchedulerService {
 
     logger.debug({ count: activePDUs.length }, 'Polling active PDUs');
 
-    await Promise.allSettled(
+    const results = await Promise.allSettled(
       activePDUs.map(pdu => this.pollPDU(pdu))
     );
+    // pollPDU handles SNMP failures itself; a rejection is an error in that
+    // handling (e.g. a database write), which allSettled would drop silently.
+    results.forEach((result, i) => {
+      if (result.status === 'rejected') {
+        logger.error({ error: result.reason?.message, pdu: activePDUs[i].name }, 'PDU poll handling failed');
+        reportError(result.reason, { task: 'poll', pduId: activePDUs[i].id });
+      }
+    });
   }
 
   private async pollPDU(pdu: any) {
@@ -294,6 +307,7 @@ export class SchedulerService {
         await this.executeScheduledOperation(outlet, schedule.operation, 'cron', schedule.id);
       } catch (error: any) {
         logger.error({ error: error.message, scheduleId: schedule.id }, 'Failed to parse cron expression');
+        reportError(error, { task: 'cron-schedule', scheduleId: schedule.id });
       }
     }
   }
@@ -359,6 +373,7 @@ export class SchedulerService {
 
     } catch (error: any) {
       logger.error({ error: error.message, outletId: outlet.id, operation }, 'Scheduled operation failed');
+      reportError(error, { task: 'scheduled-operation', scheduleType, scheduleId, outletId: outlet.id, operation });
 
       await this.db.insert(outletStateHistory).values({
         outletId: outlet.id,

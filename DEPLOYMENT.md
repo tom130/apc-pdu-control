@@ -61,6 +61,19 @@ Images support both `linux/amd64` and `linux/arm64` architectures.
 | `ENCRYPTION_KEY` | 32-character encryption key | **Required** |
 | `CORS_ORIGIN` | Frontend URL for CORS | `http://localhost` |
 
+### Error Reporting (GlitchTip, optional)
+
+Errors go to GlitchTip (Sentry protocol). Each part stays off until its DSN is set.
+
+| Variable | Where | Description |
+|----------|-------|-------------|
+| `SENTRY_DSN` | backend, runtime | Backend project DSN |
+| `SENTRY_ENVIRONMENT` | backend, runtime | e.g. `production` |
+| `SENTRY_TUNNEL_DSN` | backend, runtime | Frontend project DSN with the address the backend can reach. The backend relays browser reports for this project only, at `POST /api/sentry-tunnel`. |
+| `VITE_SENTRY_DSN` | frontend, build arg | Frontend project's public DSN. CI reads it from the `VITE_SENTRY_DSN` repository variable. |
+
+CI sets the release (`SENTRY_RELEASE`, `VITE_SENTRY_RELEASE`) to the commit at build time.
+
 ### Database Initialization
 
 The database schema is automatically initialized on first run from:

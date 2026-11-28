@@ -14,6 +14,13 @@ RUN npm ci --only=production --omit=dev && \
 # Copy source code
 COPY . .
 
+# GlitchTip error reporting, compiled into the bundle: the frontend project's
+# public DSN (reporting stays off without it) and the release (the commit).
+ARG VITE_SENTRY_DSN
+ARG VITE_SENTRY_RELEASE
+ENV VITE_SENTRY_DSN=$VITE_SENTRY_DSN \
+    VITE_SENTRY_RELEASE=$VITE_SENTRY_RELEASE
+
 # Build the application
 RUN npm run build
 
